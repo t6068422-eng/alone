@@ -1,3 +1,5 @@
+'use client';
+
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
@@ -6,6 +8,12 @@ import {
   Check, X, TrendingUp, DollarSign, Activity, Code, Menu, ExternalLink, Edit2
 } from 'lucide-react';
 import { User, Withdrawal, Ad, Stats, Task } from '../types';
+import { db } from '@/lib/firebase';
+import { 
+  collection, query, getDocs, doc, updateDoc, 
+  increment, onSnapshot, deleteDoc, setDoc, 
+  addDoc, serverTimestamp, orderBy, where, writeBatch
+} from 'firebase/firestore';
 
 interface AdminDashboardProps {
   onLogout: () => void;
@@ -18,7 +26,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
   const [ads, setAds] = useState<Ad[]>([]);
   const [coupons, setCoupons] = useState<any[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
-  const [selectedTasks, setSelectedTasks] = useState<number[]>([]);
+  const [selectedTasks, setSelectedTasks] = useState<string[]>([]);
   const [stats, setStats] = useState<Stats | null>(null);
   const [settings, setSettings] = useState<any>({});
   const [loading, setLoading] = useState(true);
@@ -37,34 +45,54 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
   const [taskForm, setTaskForm] = useState({ title: '', reward: 50, time_estimate: '1 min', category: 'Social Media', icon: 'Star', link: '', wait_time: 0, expiry_hours: 0 });
 
   useEffect(() => {
-    fetchData();
-  }, [activeTab]);
+    const unsubUsers = onSnapshot(query(collection(db, 'users'), orderBy('join_date', 'desc')), (snap) => {
+      setUsers(snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as any)));
+    });
 
-  const fetchData = async () => {
-    setLoading(true);
-    try {
-      const [uRes, wRes, aRes, sRes, setRes, cRes, tRes] = await Promise.all([
-        fetch('/api/admin/users'),
-        fetch('/api/admin/withdrawals'),
-        fetch('/api/ads'),
-        fetch('/api/stats'),
-        fetch('/api/settings'),
-        fetch('/api/admin/coupons'),
-        fetch('/api/admin/tasks')
-      ]);
-      
-      setUsers(await uRes.json());
-      setWithdrawals(await wRes.json());
-      setAds(await aRes.json());
-      setStats(await sRes.json());
-      setSettings(await setRes.json());
-      setCoupons(await cRes.json());
-      setTasks(await tRes.json());
-    } catch (err) {
-      console.error('Failed to fetch admin data', err);
-    }
+    const unsubWithdrawals = onSnapshot(query(collection(db, 'withdrawals'), orderBy('created_at', 'desc')), (snap) => {
+      setWithdrawals(snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as any)));
+    });
+
+    const unsubAds = onSnapshot(collection(db, 'ads'), (snap) => {
+      setAds(snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as any)));
+    });
+
+    const unsubCoupons = onSnapshot(query(collection(db, 'coupons'), orderBy('code')), (snap) => {
+      setCoupons(snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as any)));
+    });
+
+    const unsubTasks = onSnapshot(query(collection(db, 'tasks'), orderBy('title')), (snap) => {
+      setTasks(snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as any)));
+    });
+
+    const unsubSettings = onSnapshot(collection(db, 'settings'), (snap) => {
+      const s: any = {};
+      snap.docs.forEach(doc => s[doc.id] = doc.data().value);
+      setSettings(s);
+    });
+
     setLoading(false);
-  };
+
+    return () => {
+      unsubUsers();
+      unsubWithdrawals();
+      unsubAds();
+      unsubCoupons();
+      unsubTasks();
+      unsubSettings();
+    };
+  }, []);
+
+  useEffect(() => {
+    // Calculate stats from local state
+    if (users.length >= 0) {
+      setStats({
+        totalUsers: users.length,
+        totalCoins: users.reduce((acc, u) => acc + (u.total_earned || 0), 0),
+        activeTasks: tasks.length
+      });
+    }
+  }, [users, tasks]);
 
   const handleUserAction = async (userId: string, action: string, amount?: number, reason?: string) => {
     let finalAmount = amount;
@@ -78,67 +106,105 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
       }
     }
 
-    await fetch('/api/admin/users/action', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userId, action, amount: finalAmount, reason }),
-    });
-    fetchData();
-    showNotification(`User balance ${action === 'add' ? 'increased' : 'decreased'} successfully`);
+    try {
+      const userRef = doc(db, 'users', userId);
+      if (action === 'block') {
+        await updateDoc(userRef, { is_blocked: true, block_reason: reason || '' });
+      } else if (action === 'unblock') {
+        await updateDoc(userRef, { is_blocked: false });
+      } else if (action === 'add') {
+        await updateDoc(userRef, { 
+          balance: increment(finalAmount || 0), 
+          total_earned: increment(finalAmount || 0) 
+        });
+      } else if (action === 'deduct') {
+        await updateDoc(userRef, { 
+          balance: increment(-(finalAmount || 0)) 
+        });
+      }
+      showNotification(`User balance ${action === 'add' ? 'increased' : 'decreased'} successfully`);
+    } catch (err) {
+      showNotification('Action failed', 'error');
+    }
   };
 
-  const handleWithdrawalAction = async (id: number, action: string) => {
-    await fetch('/api/admin/withdrawals/action', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, action }),
-    });
-    fetchData();
+  const handleWithdrawalAction = async (id: string, action: string) => {
+    try {
+      await updateDoc(doc(db, 'withdrawals', id), { status: action });
+      showNotification(`Withdrawal ${action} successfully`);
+    } catch (err) {
+      showNotification('Action failed', 'error');
+    }
   };
 
-  const handleDeleteCoupon = async (id: number) => {
-    await fetch('/api/admin/coupons/delete', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id }),
-    });
-    fetchData();
+  const handleDeleteCoupon = async (id: string) => {
+    try {
+      await deleteDoc(doc(db, 'coupons', id));
+      showNotification('Coupon deleted');
+    } catch (err) {
+      showNotification('Delete failed', 'error');
+    }
   };
 
   const handleSettingUpdate = async (key: string, value: any) => {
-    await fetch('/api/admin/settings', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ key, value }),
-    });
-    fetchData();
+    try {
+      await setDoc(doc(db, 'settings', key), { value: value.toString() });
+      showNotification('Setting updated');
+    } catch (err) {
+      showNotification('Update failed', 'error');
+    }
   };
 
   const handleAddCoupon = async (e: React.FormEvent) => {
     e.preventDefault();
-    await fetch('/api/admin/coupons', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(couponForm),
-    });
-    setCouponForm({ code: '', reward: 100, usage_limit: 10, expiry_date: '' });
-    fetchData();
+    try {
+      await addDoc(collection(db, 'coupons'), {
+        ...couponForm,
+        used_count: 0,
+        is_active: true,
+        created_at: serverTimestamp()
+      });
+      setCouponForm({ code: '', reward: 100, usage_limit: 10, expiry_date: '' });
+      showNotification('Coupon created');
+    } catch (err) {
+      showNotification('Creation failed', 'error');
+    }
   };
 
   const handleAddTask = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const endpoint = editingTask ? '/api/admin/tasks/update' : '/api/admin/tasks';
-      await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(editingTask ? { ...taskForm, id: editingTask.id } : taskForm),
-      });
+      let expires_at = null;
+      if (taskForm.expiry_hours > 0) {
+        expires_at = new Date(Date.now() + taskForm.expiry_hours * 3600000).toISOString();
+      }
+
+      const taskData = {
+        title: taskForm.title,
+        reward: taskForm.reward,
+        time_estimate: taskForm.time_estimate,
+        category: taskForm.category,
+        icon: taskForm.icon || 'Star',
+        link: taskForm.link || null,
+        wait_time: taskForm.wait_time || 0,
+        expires_at,
+        is_active: true,
+        created_at: serverTimestamp()
+      };
+
+      if (editingTask) {
+        await updateDoc(doc(db, 'tasks', editingTask.id as string), taskData);
+        showNotification('Task updated');
+      } else {
+        await addDoc(collection(db, 'tasks'), taskData);
+        showNotification('Task added');
+      }
+      
       setTaskForm({ title: '', reward: 50, time_estimate: '1 min', category: 'Social Media', icon: 'Star', link: '', wait_time: 0, expiry_hours: 0 });
       setEditingTask(null);
-      fetchData();
     } catch (err) {
       console.error('Failed to save task', err);
+      showNotification('Save failed', 'error');
     }
   };
 
@@ -157,37 +223,32 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleDeleteTask = async (id: number) => {
+  const handleDeleteTask = async (id: string) => {
     try {
-      const res = await fetch('/api/admin/tasks/delete', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id }),
-      });
-      if (res.ok) {
-        showNotification('Task deleted successfully');
-        fetchData();
-      } else {
-        showNotification('Failed to delete task', 'error');
-      }
+      await deleteDoc(doc(db, 'tasks', id));
+      showNotification('Task deleted successfully');
     } catch (err) {
-      showNotification('Error deleting task', 'error');
+      showNotification('Failed to delete task', 'error');
     }
   };
 
   const handleBulkDeleteTasks = async () => {
     if (selectedTasks.length === 0) return;
     
-    await fetch('/api/admin/tasks/bulk-delete', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ids: selectedTasks }),
-    });
-    setSelectedTasks([]);
-    fetchData();
+    try {
+      const batch = writeBatch(db);
+      selectedTasks.forEach(id => {
+        batch.delete(doc(db, 'tasks', id));
+      });
+      await batch.commit();
+      setSelectedTasks([]);
+      showNotification('Selected tasks deleted');
+    } catch (err) {
+      showNotification('Bulk delete failed', 'error');
+    }
   };
 
-  const toggleTaskSelection = (id: number) => {
+  const toggleTaskSelection = (id: string) => {
     setSelectedTasks(prev => 
       prev.includes(id) ? prev.filter(i => i !== id) : [...prev, id]
     );
@@ -195,18 +256,26 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
 
   const handleAddAd = async (e: React.FormEvent) => {
     e.preventDefault();
-    await fetch('/api/admin/ads', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(adForm),
-    });
-    setAdForm({ placement: 'main_game', code: '', device_targeting: 'both' });
-    fetchData();
+    try {
+      await addDoc(collection(db, 'ads'), {
+        ...adForm,
+        is_active: true,
+        created_at: serverTimestamp()
+      });
+      setAdForm({ placement: 'main_game', code: '', device_targeting: 'both' });
+      showNotification('Ad published');
+    } catch (err) {
+      showNotification('Publish failed', 'error');
+    }
   };
 
-  const handleDeleteAd = async (id: number) => {
-    await fetch(`/api/admin/ads/${id}`, { method: 'DELETE' });
-    fetchData();
+  const handleDeleteAd = async (id: string) => {
+    try {
+      await deleteDoc(doc(db, 'ads', id));
+      showNotification('Ad deleted');
+    } catch (err) {
+      showNotification('Delete failed', 'error');
+    }
   };
 
   const sidebarItems = [

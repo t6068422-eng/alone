@@ -5,7 +5,7 @@ export interface User {
   total_earned: number;
   streak: number;
   last_daily_claim: string | null;
-  is_blocked: number;
+  is_blocked: boolean;
   block_reason: string | null;
   completed_tasks_count: number;
   game_stats: {
@@ -16,10 +16,11 @@ export interface User {
     };
   };
   badges: string[];
+  role: 'user' | 'admin';
 }
 
 export interface Task {
-  id: number;
+  id: string;
   title: string;
   reward: number;
   time_estimate: string;
@@ -31,24 +32,24 @@ export interface Task {
 }
 
 export interface Coupon {
-  id: number;
+  id: string;
   code: string;
   reward: number;
   usage_limit: number;
   used_count: number;
   expiry_date: string | null;
-  is_active: number;
+  is_active: boolean;
 }
 
 export interface Ad {
-  id: number;
+  id: string;
   placement: string;
   code: string;
   device_targeting: string;
 }
 
 export interface Withdrawal {
-  id: number;
+  id: string;
   user_id: string;
   username?: string;
   amount: number;

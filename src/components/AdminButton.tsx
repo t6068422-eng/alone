@@ -1,6 +1,10 @@
+'use client';
+
 import React, { useState } from 'react';
 import { Lock, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import { db } from '@/lib/firebase';
+import { doc, getDoc } from 'firebase/firestore';
 
 interface AdminButtonProps {
   onLogin: (token: string) => void;
@@ -9,7 +13,6 @@ interface AdminButtonProps {
 
 const AdminButton: React.FC<AdminButtonProps> = ({ onLogin, show }) => {
   const [isOpen, setIsOpen] = useState(false);
-  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
 
@@ -19,17 +22,15 @@ const AdminButton: React.FC<AdminButtonProps> = ({ onLogin, show }) => {
     e.preventDefault();
     setError('');
     try {
-      const res = await fetch('/api/admin/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password }),
-      });
-      const data = await res.json();
-      if (data.success) {
-        onLogin(data.token);
+      const settingsRef = doc(db, 'settings', 'admin_password');
+      const settingsSnap = await getDoc(settingsRef);
+      const correctPassword = settingsSnap.exists() ? settingsSnap.data().value : 'admin123';
+
+      if (password === correctPassword) {
+        onLogin('admin-token');
         setIsOpen(false);
       } else {
-        setError(data.error);
+        setError('Invalid password');
       }
     } catch (err) {
       setError('Login failed');
@@ -69,17 +70,6 @@ const AdminButton: React.FC<AdminButtonProps> = ({ onLogin, show }) => {
               </div>
 
               <form onSubmit={handleLogin} className="space-y-4">
-                <div>
-                  <label className="block text-sm font-medium text-white/60 mb-1">Email</label>
-                  <input
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 focus:outline-none focus:border-primary transition-colors"
-                    placeholder="admin@telex.com"
-                    required
-                  />
-                </div>
                 <div>
                   <label className="block text-sm font-medium text-white/60 mb-1">Password</label>
                   <input

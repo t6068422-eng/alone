@@ -1,3 +1,5 @@
+'use client';
+
 import React from 'react';
 import { Coins, Home, ClipboardList, Gamepad2, Gift, Ticket, Wallet, Users } from 'lucide-react';
 

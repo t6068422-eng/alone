@@ -1,3 +1,5 @@
+'use client';
+
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Coins, Bomb, Diamond, TrendingUp, Wallet } from 'lucide-react';
@@ -6,9 +8,10 @@ interface MinesProps {
   onWin: (reward: number) => void;
   balance: number;
   showNotification: (message: string, type?: 'success' | 'error') => void;
+  userId: string;
 }
 
-const Mines: React.FC<MinesProps> = ({ onWin, balance, showNotification }) => {
+const Mines: React.FC<MinesProps> = ({ onWin, balance, showNotification, userId }) => {
   const [bet, setBet] = useState(10);
   const [minesCount, setMinesCount] = useState(3);
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -27,7 +30,7 @@ const Mines: React.FC<MinesProps> = ({ onWin, balance, showNotification }) => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ 
-          userId: localStorage.getItem('telex_user_id'),
+          userId,
           bet,
           minesCount
         }),

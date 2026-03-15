@@ -1,0 +1,98 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile and statistics",
+      "type": "object",
+      "properties": {
+        "username": { "type": "string" },
+        "balance": { "type": "number" },
+        "total_earned": { "type": "number" },
+        "streak": { "type": "number" },
+        "last_daily_claim": { "type": "string" },
+        "is_blocked": { "type": "boolean" },
+        "block_reason": { "type": "string" },
+        "completed_tasks_count": { "type": "number" },
+        "game_stats": { "type": "object" },
+        "badges": { "type": "array", "items": { "type": "string" } },
+        "role": { "type": "string", "enum": ["user", "admin"] }
+      },
+      "required": ["username", "balance", "total_earned", "role"]
+    },
+    "Task": {
+      "title": "Task",
+      "description": "Earning task",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "reward": { "type": "number" },
+        "time_estimate": { "type": "string" },
+        "category": { "type": "string" },
+        "icon": { "type": "string" },
+        "link": { "type": "string" },
+        "wait_time": { "type": "number" },
+        "expires_at": { "type": "string" }
+      },
+      "required": ["title", "reward", "category"]
+    },
+    "Withdrawal": {
+      "title": "Withdrawal",
+      "description": "Withdrawal request",
+      "type": "object",
+      "properties": {
+        "user_id": { "type": "string" },
+        "username": { "type": "string" },
+        "amount": { "type": "number" },
+        "method": { "type": "string" },
+        "address": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "created_at": { "type": "string" }
+      },
+      "required": ["user_id", "amount", "method", "address", "status", "created_at"]
+    },
+    "Coupon": {
+      "title": "Coupon",
+      "description": "Reward coupon",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "reward": { "type": "number" },
+        "usage_limit": { "type": "number" },
+        "used_count": { "type": "number" },
+        "expiry_date": { "type": "string" },
+        "is_active": { "type": "boolean" }
+      },
+      "required": ["code", "reward", "usage_limit", "is_active"]
+    },
+    "Ad": {
+      "title": "Ad",
+      "description": "Ad placement configuration",
+      "type": "object",
+      "properties": {
+        "placement": { "type": "string" },
+        "code": { "type": "string" },
+        "device_targeting": { "type": "string" }
+      },
+      "required": ["placement", "code"]
+    },
+    "Setting": {
+      "title": "Setting",
+      "description": "Global app settings",
+      "type": "object",
+      "properties": {
+        "key": { "type": "string" },
+        "value": { "type": "string" }
+      },
+      "required": ["key", "value"]
+    }
+  },
+  "firestore": {
+    "users": { "schema": "User", "description": "User profiles" },
+    "tasks": { "schema": "Task", "description": "Available tasks" },
+    "withdrawals": { "schema": "Withdrawal", "description": "Withdrawal requests" },
+    "coupons": { "schema": "Coupon", "description": "Reward coupons" },
+    "ads": { "schema": "Ad", "description": "Ad placements" },
+    "settings": { "schema": "Setting", "description": "Global settings" },
+    "task_completions": { "schema": "object", "description": "Tracking task completions" }
+  }
+}

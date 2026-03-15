@@ -1,3 +1,5 @@
+'use client';
+
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
 import { Coins, HelpCircle, CheckCircle2, XCircle } from 'lucide-react';
